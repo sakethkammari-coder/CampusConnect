@@ -52,7 +52,9 @@ class Query:
                 row.update(self.payload)
         elif self.operation == "delete":
             self.database.rows[self.table_name] = [row for row in rows if row not in matches]
-        data = matches[0] if self.single and matches else (None if self.single else matches)
+        if self.single and not matches:
+            return None
+        data = matches[0] if self.single else matches
         return SimpleNamespace(data=data, count=len(matches))
 
 
@@ -138,9 +140,12 @@ class CampusConnectApiTests(unittest.TestCase):
     def test_registration_fallback_works_without_rpc_or_detail_columns(self):
         self.database = MissingRpcDatabase()
         self.database.strict_registration_columns = True
-        self.database.rows["events"] = [{"id": "event-1", "title": "Workshop", "capacity": 1, "status": "open"}]
         api_module.supabase = self.database
 
+        missing = self.client.post("/api/registrations", json={"event_id": "missing", "user_id": "student-1"})
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(self.client.get("/api/events/missing").status_code, 404)
+        self.database.rows["events"] = [{"id": "event-1", "title": "Workshop", "capacity": 1, "status": "open"}]
         payload = {"event_id": "event-1", "user_id": "student-1", "student_name": "Campus Student"}
         response = self.client.post("/api/registrations", json=payload)
         self.assertEqual(response.status_code, 201)

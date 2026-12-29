@@ -53,7 +53,7 @@ def register_with_existing_schema(payload):
 
         event_response = (supabase.table("events").select("*")
                           .eq("id", payload["event_id"]).maybe_single().execute())
-        event = event_response.data
+        event = getattr(event_response, "data", None) if event_response is not None else None
         if event is None:
             return error_response("Event not found", 404)
         if event.get("is_closed") or str(event.get("status", "")).lower() in ("closed", "cancelled"):
@@ -126,9 +126,10 @@ def event_detail(event_id):
                 return error_response("Event not found", 404)
             return jsonify({"deleted": True})
         response = supabase.table("events").select("*").eq("id", event_id).maybe_single().execute()
-        if response.data is None:
+        event = getattr(response, "data", None) if response is not None else None
+        if event is None:
             return error_response("Event not found", 404)
-        return jsonify(response.data)
+        return jsonify(event)
     except APIError as error:
         return handle_api_error(error)
 
