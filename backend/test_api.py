@@ -41,6 +41,8 @@ class Query:
         rows = self.database.rows.setdefault(self.table_name, [])
         matches = [row for row in rows if all(str(row.get(k)) == v for k, v in self.filters.items())]
         if self.operation == "insert":
+            if self.table_name == "events" and self.database.strict_event_columns and set(self.payload) - {"title", "capacity", "organizer_id", "status"}:
+                raise APIError({"message": "Could not find the venue column in the schema cache"})
             if self.table_name == "registrations" and self.database.strict_registration_columns and set(self.payload) - {"event_id", "user_id"}:
                 raise APIError({"message": "Could not find the student_name column in the schema cache"})
             row = dict(self.payload)
@@ -48,6 +50,8 @@ class Query:
             rows.append(row)
             matches = [row]
         elif self.operation == "update":
+            if self.table_name == "events" and self.database.strict_event_columns and set(self.payload) - {"title", "capacity", "organizer_id", "status"}:
+                raise APIError({"message": "Could not find the venue column in the schema cache"})
             for row in matches:
                 row.update(self.payload)
         elif self.operation == "delete":
@@ -62,6 +66,7 @@ class FakeDatabase:
     def __init__(self):
         self.rows = {"events": [], "registrations": []}
         self.strict_registration_columns = False
+        self.strict_event_columns = False
 
     def table(self, name):
         return Query(self, name)
@@ -152,6 +157,17 @@ class CampusConnectApiTests(unittest.TestCase):
         self.assertEqual(self.database.rows["registrations"][0], {"event_id": "event-1", "user_id": "student-1", "id": "1"})
         self.assertEqual(self.client.post("/api/registrations", json=payload).status_code, 409)
         self.assertEqual(self.client.post("/api/registrations", json={**payload, "user_id": "student-2"}).status_code, 409)
+
+    def test_event_writes_fall_back_to_existing_event_columns(self):
+        self.database.strict_event_columns = True
+        payload = {"title": "Campus workshop", "capacity": 8, "organizer_id": "organizer-1", "status": "open", "venue": "Lab 1"}
+        created = self.client.post("/api/events", json=payload)
+        self.assertEqual(created.status_code, 201)
+        self.assertNotIn("venue", created.get_json())
+        event_id = created.get_json()["id"]
+        updated = self.client.patch(f"/api/events/{event_id}", json={**payload, "status": "closed"})
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.get_json()["status"], "closed")
 
 
 if __name__ == "__main__":

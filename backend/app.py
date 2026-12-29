@@ -80,6 +80,24 @@ def register_with_existing_schema(payload):
         return jsonify(response.data[0] if response.data else payload), 201
 
 
+def persist_event(payload, event_id=None):
+    """Use the original event columns when optional descriptive columns are absent."""
+    query = supabase.table("events")
+    try:
+        if event_id is None:
+            return query.insert(payload).execute()
+        return query.update(payload).eq("id", event_id).select("*").execute()
+    except APIError as error:
+        message = str(getattr(error, "message", "")).lower()
+        optional_fields = {"category", "date", "start_time", "venue", "description", "organizer_name"}
+        if not optional_fields.intersection(payload) or "column" not in message:
+            raise
+        core = {key: value for key, value in payload.items() if key in {"title", "capacity", "organizer_id", "status"}}
+        if event_id is None:
+            return query.insert(core).execute()
+        return query.update(core).eq("id", event_id).select("*").execute()
+
+
 @app.get("/")
 def index():
     return jsonify({"service": "CampusConnect API"})
@@ -100,7 +118,7 @@ def events():
     if not isinstance(payload, dict) or not payload:
         return error_response("A JSON event object is required", 400)
     try:
-        response = supabase.table("events").insert(payload).execute()
+        response = persist_event(payload)
         return jsonify(response.data[0] if response.data else None), 201
     except APIError as error:
         return handle_api_error(error)
@@ -115,7 +133,7 @@ def event_detail(event_id):
             payload = request.get_json(silent=True)
             if not isinstance(payload, dict) or not payload:
                 return error_response("A JSON event object is required", 400)
-            response = supabase.table("events").update(payload).eq("id", event_id).select("*").execute()
+            response = persist_event(payload, event_id)
             if not response.data:
                 return error_response("Event not found", 404)
             return jsonify(response.data[0])
