@@ -40,7 +40,7 @@ Add this Environment Variable for Production (and Preview if previews should use
 
 | Name | Value |
 | --- | --- |
-| `VITE_API_URL` | The full HTTPS URL for the deployed Render API, such as `https://your-render-service.onrender.com` (no trailing slash) |
+| `VITE_API_URL` | `https://campusconnect-f07c.onrender.com` (no trailing slash) |
 
 Redeploy after adding or changing the variable. `frontend/vercel.json` provides the Vite build/output configuration and SPA fallback. The Render service must allow the request origin through its CORS headers; the current Flask API allows cross-origin requests without credentials.
 
