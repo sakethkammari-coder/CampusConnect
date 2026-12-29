@@ -84,3 +84,5 @@ $$;
 
 revoke all on function public.register_for_event(jsonb) from public;
 grant execute on function public.register_for_event(jsonb) to anon, authenticated;
+
+notify pgrst, 'reload schema';
