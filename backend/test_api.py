@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 import app as api_module
+from postgrest import APIError
 
 
 class Query:
@@ -40,6 +41,8 @@ class Query:
         rows = self.database.rows.setdefault(self.table_name, [])
         matches = [row for row in rows if all(str(row.get(k)) == v for k, v in self.filters.items())]
         if self.operation == "insert":
+            if self.table_name == "registrations" and self.database.strict_registration_columns and set(self.payload) - {"event_id", "user_id"}:
+                raise APIError({"message": "Could not find the student_name column in the schema cache"})
             row = dict(self.payload)
             row.setdefault("id", str(len(rows) + 1))
             rows.append(row)
@@ -56,6 +59,7 @@ class Query:
 class FakeDatabase:
     def __init__(self):
         self.rows = {"events": [], "registrations": []}
+        self.strict_registration_columns = False
 
     def table(self, name):
         return Query(self, name)
@@ -77,6 +81,13 @@ class FakeDatabase:
             regs.append(row)
             result = {"ok": True, "registration": row}
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=result))
+
+
+class MissingRpcDatabase(FakeDatabase):
+    def rpc(self, *_args):
+        def fail():
+            raise APIError({"message": "Could not find the function public.register_for_event(p_payload) in the schema cache"})
+        return SimpleNamespace(execute=fail)
 
 
 class CampusConnectApiTests(unittest.TestCase):
@@ -123,6 +134,19 @@ class CampusConnectApiTests(unittest.TestCase):
             self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
             self.assertIn(method, response.headers["Access-Control-Allow-Methods"])
             self.assertIn("Content-Type", response.headers["Access-Control-Allow-Headers"])
+
+    def test_registration_fallback_works_without_rpc_or_detail_columns(self):
+        self.database = MissingRpcDatabase()
+        self.database.strict_registration_columns = True
+        self.database.rows["events"] = [{"id": "event-1", "title": "Workshop", "capacity": 1, "status": "open"}]
+        api_module.supabase = self.database
+
+        payload = {"event_id": "event-1", "user_id": "student-1", "student_name": "Campus Student"}
+        response = self.client.post("/api/registrations", json=payload)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.database.rows["registrations"][0], {"event_id": "event-1", "user_id": "student-1", "id": "1"})
+        self.assertEqual(self.client.post("/api/registrations", json=payload).status_code, 409)
+        self.assertEqual(self.client.post("/api/registrations", json={**payload, "user_id": "student-2"}).status_code, 409)
 
 
 if __name__ == "__main__":

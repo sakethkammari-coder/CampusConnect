@@ -1,4 +1,5 @@
 import os
+from threading import Lock
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -20,6 +21,7 @@ if not SUPABASE_URL or not SUPABASE_KEY:
     raise RuntimeError("Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in the environment")
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+registration_lock = Lock()
 
 
 def error_response(message, status):
@@ -38,6 +40,44 @@ def add_cors_headers(response):
 def handle_api_error(error):
     # PostgREST details are useful for validation errors but shouldn't expose internals.
     return error_response(getattr(error, "message", "Database request failed"), 400)
+
+
+def register_with_existing_schema(payload):
+    """Fallback for installations that have not installed the atomic SQL RPC yet."""
+    with registration_lock:
+        existing = (supabase.table("registrations").select("id")
+                    .eq("event_id", payload["event_id"])
+                    .eq("user_id", payload["user_id"]).execute())
+        if existing.data:
+            return error_response("You are already registered for this event", 409)
+
+        event_response = (supabase.table("events").select("*")
+                          .eq("id", payload["event_id"]).maybe_single().execute())
+        event = event_response.data
+        if event is None:
+            return error_response("Event not found", 404)
+        if event.get("is_closed") or str(event.get("status", "")).lower() in ("closed", "cancelled"):
+            return error_response("Registration is closed for this event", 409)
+
+        capacity = event.get("capacity", event.get("max_capacity"))
+        if capacity is not None:
+            regs = (supabase.table("registrations").select("id", count="exact")
+                    .eq("event_id", payload["event_id"]).execute())
+            if (regs.count if regs.count is not None else len(regs.data or [])) >= int(capacity):
+                return error_response("This event is full", 409)
+
+        try:
+            response = supabase.table("registrations").insert(payload).execute()
+        except APIError as error:
+            message = str(getattr(error, "message", "")).lower()
+            optional_fields = {"student_name", "student_email", "student_id", "department"}
+            if not optional_fields.intersection(payload) or "column" not in message:
+                raise
+            # The current deployed schema only has event_id and user_id; keep registration usable.
+            response = supabase.table("registrations").insert({
+                "event_id": payload["event_id"], "user_id": payload["user_id"]
+            }).execute()
+        return jsonify(response.data[0] if response.data else payload), 201
 
 
 @app.get("/")
@@ -112,6 +152,12 @@ def create_registration():
             return error_response((result or {}).get("error", "Registration could not be completed"), 409)
         return jsonify(result.get("registration") or payload), 201
     except APIError as error:
+        message = str(getattr(error, "message", "")).lower()
+        if "register_for_event" in message and "function" in message:
+            try:
+                return register_with_existing_schema(payload)
+            except APIError as fallback_error:
+                return handle_api_error(fallback_error)
         return handle_api_error(error)
 
 
