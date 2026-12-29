@@ -44,7 +44,7 @@ Add this Environment Variable for Production (and Preview if previews should use
 
 Redeploy after adding or changing the variable. `frontend/vercel.json` provides the Vite build/output configuration and SPA fallback. The Render service must allow the request origin through its CORS headers; the current Flask API allows cross-origin requests without credentials.
 
-Run `backend/campusconnect_setup.sql` once in the Supabase SQL Editor. It adds nullable event and student detail fields to the existing tables and an invoker-rights RPC that serializes registration checks per event across Flask workers. The current `events` table keys (`id`, `title`, `capacity`, `organizer_id`, `status`) and `registrations` keys (`id`, `event_id`, `user_id`, `created_at`) are preserved. Event creation writes those existing columns plus category, date, time, venue, description, and organizer name. Registration rows store the student details entered in the UI.
+The backend supports the existing `events` table keys (`id`, `title`, `capacity`, `organizer_id`, `status`) and `registrations` keys (`id`, `event_id`, `user_id`, `created_at`) without a schema change. With only those columns, event writes keep the existing fields and registrations store the existing user ID; the UI selects valid IDs from live records. For stored event/student profile details and database-atomic registration across multiple workers, optionally run `backend/campusconnect_setup.sql` once in the Supabase SQL Editor. It adds nullable detail fields and an invoker-rights RPC while preserving existing columns and rows.
 
 The frontend role switch is a local demo identity selector, not authentication. Each role’s profile is kept in browser local storage.
 
