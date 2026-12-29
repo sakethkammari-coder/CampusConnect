@@ -13,14 +13,50 @@ python backend/app.py
 
 The API starts at `http://127.0.0.1:5000`. Set `FLASK_DEBUG=true` only when developing locally.
 
+## Frontend
+
+Install and start the React app in a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+For local development, copy `frontend/.env.example` to `frontend/.env` and set `VITE_API_URL` to the Flask API URL. Production builds require `VITE_API_URL` and reject HTTP URLs when the site is loaded over HTTPS. Requests use JSON `Content-Type` and `Accept` headers; Flask permits the app's GET, POST, PATCH, DELETE and OPTIONS preflight requests.
+
+## Deploy the frontend on Vercel
+
+Import the GitHub repository in Vercel and set the project **Root Directory** to `frontend`.
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | Vite |
+| Build command | `npm run build` |
+| Output directory | `dist` |
+| Install command | `npm install` (Vercel default) |
+
+Add this Environment Variable for Production (and Preview if previews should use the API):
+
+| Name | Value |
+| --- | --- |
+| `VITE_API_URL` | The full HTTPS URL for the deployed Render API, such as `https://your-render-service.onrender.com` (no trailing slash) |
+
+Redeploy after adding or changing the variable. `frontend/vercel.json` provides the Vite build/output configuration and SPA fallback. The Render service must allow the request origin through its CORS headers; the current Flask API allows cross-origin requests without credentials.
+
+Run `backend/campusconnect_setup.sql` once in the Supabase SQL Editor. It adds nullable event and student detail fields to the existing tables and an invoker-rights RPC that serializes registration checks per event across Flask workers. The current `events` table keys (`id`, `title`, `capacity`, `organizer_id`, `status`) and `registrations` keys (`id`, `event_id`, `user_id`, `created_at`) are preserved. Event creation writes those existing columns plus category, date, time, venue, description, and organizer name. Registration rows store the student details entered in the UI.
+
+The frontend role switch is a local demo identity selector, not authentication. Each role’s profile is kept in browser local storage.
+
 ## Endpoints
 
 | Method | Path | Behavior |
 | --- | --- | --- |
 | GET | `/api/events` | List events |
 | POST | `/api/events` | Create an event using a JSON object with event table column names |
-| GET | `/api/events/{id}` | Get one event |
+| GET, PATCH, DELETE | `/api/events/{id}` | Read, update, or remove an event (deletion also removes its registrations) |
 | POST | `/api/registrations` | Create a registration using registration table column names; `event_id` is required |
+| DELETE | `/api/registrations/{id}?user_id={id}` | Remove a registration |
 | GET | `/api/me/registrations?user_id={id}` | List registrations for the supplied user ID |
 | GET | `/api/events/{id}/registrations` | List registrations for one event |
 
