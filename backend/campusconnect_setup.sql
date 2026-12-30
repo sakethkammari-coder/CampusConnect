@@ -15,6 +15,16 @@ alter table public.registrations
   add column if not exists student_id text,
   add column if not exists department text;
 
+-- Organizer profiles in this app are local demo profiles, not Supabase Auth users.
+-- This allows the publishable-key API to create event rows. Anyone with the public
+-- app can publish an event until organizer authentication is added.
+drop policy if exists "CampusConnect public event inserts" on public.events;
+create policy "CampusConnect public event inserts"
+  on public.events
+  for insert
+  to anon, authenticated
+  with check (true);
+
 -- The event row lock makes duplicate and capacity checks atomic across API workers.
 create or replace function public.register_for_event(p_payload jsonb)
 returns jsonb

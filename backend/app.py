@@ -85,7 +85,7 @@ def persist_event(payload, event_id=None):
     query = supabase.table("events")
     try:
         if event_id is None:
-            return query.insert(payload).execute()
+            return query.insert(payload).select("*").execute()
         return query.update(payload).eq("id", event_id).select("*").execute()
     except APIError as error:
         message = str(getattr(error, "message", "")).lower()
@@ -94,7 +94,7 @@ def persist_event(payload, event_id=None):
             raise
         core = {key: value for key, value in payload.items() if key in {"title", "capacity", "organizer_id", "status"}}
         if event_id is None:
-            return query.insert(core).execute()
+            return query.insert(core).select("*").execute()
         return query.update(core).eq("id", event_id).select("*").execute()
 
 
